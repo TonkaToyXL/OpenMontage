@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from lib.paths import PROJECTS_DIR, REPO_ROOT  # single source of truth
+from lib.paths import PROJECTS_DIR, REPO_ROOT, resolve_project_path
 
 EVENTS_FILENAME = "events.jsonl"
 
@@ -97,11 +97,12 @@ def emit_event(project_dir: Path | str, payload: dict[str, Any]) -> None:
 
 def read_events(project_dir: Path | str, limit: Optional[int] = None) -> list[dict[str, Any]]:
     """Read events for a project (oldest first). Tolerates malformed lines."""
-    path = Path(project_dir) / EVENTS_FILENAME
-    if not path.exists():
-        return []
+    project_dir = Path(project_dir)
     events: list[dict[str, Any]] = []
     try:
+        path = resolve_project_path(project_dir, project_dir / EVENTS_FILENAME)
+        if path is None or not path.is_file():
+            return []
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 line = line.strip()

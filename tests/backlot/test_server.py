@@ -7,9 +7,11 @@ performance budgets.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,30 @@ from PIL import Image
 
 from backlot import server as server_mod
 from backlot import state as state_mod
+
+
+@pytest.mark.asyncio
+async def test_watcher_stays_alive_when_projects_dir_is_missing(tmp_path, monkeypatch):
+    projects_dir = tmp_path / "workspace" / "projects"
+    monkeypatch.setattr(server_mod, "PROJECTS_DIR", projects_dir)
+    started = asyncio.Event()
+
+    async def watch(root, **kwargs):
+        assert root == projects_dir
+        assert root.is_dir()
+        started.set()
+        await asyncio.Future()
+        yield set()
+
+    monkeypatch.setattr("watchfiles.awatch", watch)
+    task = asyncio.create_task(server_mod._watch_projects())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        assert not task.done()
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 @pytest.fixture

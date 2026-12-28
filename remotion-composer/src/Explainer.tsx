@@ -270,19 +270,16 @@ interface Cut {
   cursorStartAt?: [number, number];
 }
 
-interface Overlay {
-  type: "section_title" | "stat_reveal" | "hero_title" | "provider_chip";
+type Overlay = {
   in_seconds: number;
   out_seconds: number;
-  text?: string;
   subtitle?: string;
   accentColor?: string;
   position?: string;
-  // provider_chip
-  providers?: string[];
-  cycleSeconds?: number;
-  label?: string;
-}
+} & (
+  | { type: "section_title" | "stat_reveal" | "hero_title"; text: string }
+  | { type: "provider_chip"; providers?: string[]; cycleSeconds?: number; label?: string }
+);
 
 interface AudioLayer {
   src: string;

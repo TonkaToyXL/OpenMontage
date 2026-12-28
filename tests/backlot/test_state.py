@@ -193,6 +193,52 @@ class TestLibrary:
 class TestFindingsFixes:
     """Regression tests for dogfood findings F-04/F-05."""
 
+    @pytest.mark.parametrize("artifact_is_directory_link", [False, True])
+    def test_state_skips_symlinks_outside_project(
+        self, projects_root, tmp_path, artifact_is_directory_link
+    ):
+        p = _make_project(projects_root, "film")
+        outside = tmp_path / "outside"
+        _write(outside / "project.json", {"title": "Outside project"})
+        _write(outside / "meta.json", {"name": "Outside metadata"})
+        _write(outside / "checkpoint_script.json", {"status": "completed"})
+        _write(outside / "history" / "checkpoint_script_20260101.json", {
+            "status": "awaiting_human",
+        })
+        _write(outside / "artifacts" / "script.json", SCRIPT)
+        _write(outside / "decision_log.json", {"decisions": []})
+        (outside / "events.jsonl").write_text('{"event":"start"}\n', encoding="utf-8")
+        for name in ("project.json", "meta.json", "checkpoint_script.json",
+                     "decision_log.json", "events.jsonl"):
+            (p / name).symlink_to(outside / name)
+        (p / "history").symlink_to(outside / "history", target_is_directory=True)
+        if artifact_is_directory_link:
+            (p / "artifacts").rmdir()
+            (p / "artifacts").symlink_to(outside / "artifacts", target_is_directory=True)
+        else:
+            (p / "artifacts" / "script.json").symlink_to(outside / "artifacts" / "script.json")
+
+        s = load_board_state(p)
+        assert s["title"] == "Film"
+        assert not s["has_marker"]
+        assert not s["has_pipeline_state"]
+        assert all(stage["versions"] == 0 for stage in s["stages"])
+        assert s["artifacts"] == {}
+        assert s["events"] == []
+        assert s["last_activity"] == 0
+
+    def test_state_reads_internal_links_and_skips_unresolvable_links(self, projects_root):
+        p = _make_project(projects_root, "film")
+        _write(p / "details.json", {"title": "Linked project"})
+        (p / "project.json").symlink_to("details.json")
+        (p / "checkpoint_script.json").symlink_to("missing.json")
+        (p / "history").symlink_to("history", target_is_directory=True)
+
+        s = load_board_state(p)
+        assert s["title"] == "Linked project"
+        assert not s["has_pipeline_state"]
+        assert all(stage["versions"] == 0 for stage in s["stages"])
+
     def test_artifact_refs_outside_project_are_not_followed(self, projects_root, tmp_path):
         # F-04: a checkpoint pointing at JSON outside the project tree
         # must not surface that file on the board.
