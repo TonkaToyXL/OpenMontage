@@ -130,8 +130,7 @@ async def _watch_projects() -> None:
         from watchfiles import awatch
     except ImportError:
         return  # watcher unavailable → board still works via manual refresh
-    if not PROJECTS_DIR.is_dir():
-        return
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     async for changes in awatch(PROJECTS_DIR, recursive=True, step=400):
         touched: set[str] = set()
         for _change, path_str in changes:

@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from lib.events import read_events
-from lib.paths import PROJECTS_DIR, REPO_ROOT  # single source of truth (env-overridable)
+from lib.events import EVENTS_FILENAME, read_events
+from lib.paths import PROJECTS_DIR, REPO_ROOT, resolve_project_path
 
 MEDIA_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 MEDIA_VIDEO_EXT = {".mp4", ".webm", ".mov"}
@@ -37,9 +37,12 @@ LIVE_WINDOW_SECONDS = 5 * 60
 STALL_WINDOW_SECONDS = 10 * 60
 
 
-def _read_json(path: Path) -> Optional[dict]:
+def _read_json(project_dir: Path, path: Path) -> Optional[dict]:
     """Read a JSON file, returning None on any failure."""
     try:
+        path = resolve_project_path(project_dir, path)
+        if path is None or not path.is_file():
+            return None
         with open(path, encoding="utf-8", errors="replace") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else None
@@ -101,11 +104,7 @@ def _resolve_artifact(project_dir: Path, value: Any) -> Optional[dict]:
         p = Path(value)
         if not p.is_absolute():
             p = project_dir / value
-        try:
-            p.resolve().relative_to(Path(project_dir).resolve())
-        except (ValueError, OSError):
-            return None
-        return _read_json(p)
+        return _read_json(project_dir, p)
     return None
 
 
@@ -114,23 +113,29 @@ def _collect_checkpoints(project_dir: Path) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for path in sorted(project_dir.glob("checkpoint_*.json")):
         stage = path.stem[len("checkpoint_"):]
-        data = _read_json(path)
+        resolved = resolve_project_path(project_dir, path)
+        if resolved is None:
+            continue
+        data = _read_json(project_dir, resolved)
         if data is not None:
-            data["_mtime"] = path.stat().st_mtime
+            try:
+                data["_mtime"] = resolved.stat().st_mtime
+            except OSError:
+                continue
             out[stage] = data
     return out
 
 
 def _collect_history(project_dir: Path) -> dict[str, list[dict]]:
     """Archived checkpoint versions per stage (oldest first)."""
-    history_dir = project_dir / "history"
+    history_dir = resolve_project_path(project_dir, project_dir / "history")
     out: dict[str, list[dict]] = {}
-    if not history_dir.is_dir():
+    if history_dir is None or not history_dir.is_dir():
         return out
     for path in sorted(history_dir.glob("checkpoint_*.json")):
         m = re.match(r"checkpoint_(.+?)_\d", path.stem)
         stage = m.group(1) if m else path.stem[len("checkpoint_"):]
-        data = _read_json(path)
+        data = _read_json(project_dir, path)
         if data is not None:
             out.setdefault(stage, []).append(data)
     return out
@@ -236,12 +241,12 @@ def _collect_artifacts(project_dir: Path, checkpoints: dict[str, dict]) -> dict[
     artifacts: dict[str, dict] = {}
     art_dir = project_dir / "artifacts"
     for name, filename in ARTIFACT_FILES.items():
-        data = _read_json(art_dir / filename)
+        data = _read_json(project_dir, art_dir / filename)
         if data is not None:
             artifacts[name] = data
     # decision_log historically also lives at project root
     if "decision_log" not in artifacts:
-        data = _read_json(project_dir / "decision_log.json")
+        data = _read_json(project_dir, project_dir / "decision_log.json")
         if data is not None:
             artifacts["decision_log"] = data
     # Backfill from checkpoint-embedded artifacts.
@@ -555,13 +560,15 @@ def _last_activity(project_dir: Path) -> float:
     latest = 0.0
     try:
         candidates = list(project_dir.glob("checkpoint_*.json"))
-        candidates.append(project_dir / "events.jsonl")
-        art = project_dir / "artifacts"
-        if art.is_dir():
+        candidates.append(project_dir / EVENTS_FILENAME)
+        art = resolve_project_path(project_dir, project_dir / "artifacts")
+        if art is not None and art.is_dir():
             candidates.extend(art.glob("*.json"))
         for p in candidates:
             try:
-                latest = max(latest, p.stat().st_mtime)
+                resolved = resolve_project_path(project_dir, p)
+                if resolved is not None and resolved.is_file():
+                    latest = max(latest, resolved.stat().st_mtime)
             except OSError:
                 continue
     except OSError:
@@ -578,8 +585,8 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
     project_dir = Path(project_dir)
     project_id = project_dir.name
 
-    marker = _read_json(project_dir / "project.json") or {}
-    meta_json = _read_json(project_dir / "meta.json") or {}
+    marker = _read_json(project_dir, project_dir / "project.json") or {}
+    meta_json = _read_json(project_dir, project_dir / "meta.json") or {}
 
     checkpoints = _collect_checkpoints(project_dir)
     history = _collect_history(project_dir)

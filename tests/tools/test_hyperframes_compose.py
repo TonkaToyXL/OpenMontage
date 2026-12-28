@@ -219,6 +219,11 @@ def test_runtime_check_fails_when_npm_package_unresolvable(monkeypatch):
     based only on local binaries (node/ffmpeg/npx). That meant the tool lied
     when the machine was offline, npm was down, or the package name was wrong.
     The check must now include a real npm resolve."""
+    monkeypatch.setattr(HyperFramesCompose, "_node_major_version", classmethod(lambda cls: 22))
+    monkeypatch.setattr(
+        "tools.video.hyperframes_compose.shutil.which",
+        lambda cmd: cmd if cmd in {"ffmpeg", "npx"} else None,
+    )
     # Clear process cache and force _resolve_npm_package to return a 404.
     monkeypatch.setattr(
         HyperFramesCompose, "_npm_resolve_cache", None, raising=False

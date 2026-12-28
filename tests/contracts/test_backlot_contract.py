@@ -153,6 +153,15 @@ class TestEvents:
         events = read_events(tmp_path)
         assert [e["ok"] for e in events] == [1, 2]
 
+    def test_read_skips_event_log_symlink_outside_project(self, tmp_path):
+        project = tmp_path / "project"
+        project.mkdir()
+        target = tmp_path / "events.jsonl"
+        target.write_text('{"event": "start"}\n', encoding="utf-8")
+        (project / "events.jsonl").symlink_to(target)
+
+        assert read_events(project) == []
+
     def test_infer_project_dir_from_output_path(self):
         from lib.events import PROJECTS_DIR
         target = PROJECTS_DIR / "some-proj" / "assets" / "images" / "x.png"
